@@ -1,0 +1,45 @@
+workflows:
+  chess-vision-android:
+    name: Chess Vision AI V0.2 Android
+    max_build_duration: 30
+    environment:
+      java: 17
+    cache:
+      cache_paths:
+        - $HOME/.gradle/caches
+        - $HOME/.gradle/wrapper
+    scripts:
+      - name: Prepare project and build APK
+        script: |
+          set -euo pipefail
+          if [ ! -f settings.gradle ] && [ ! -f settings.gradle.kts ]; then
+            if [ -d ChessVisionAI ]; then
+              cd ChessVisionAI
+            else
+              unzip -o Chess_Vision_AI_V0.2_Projeto.zip
+              cd ChessVisionAI
+            fi
+          fi
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          mkdir -p third_party/stockfish
+          python3 - <<'PY'
+          import json, urllib.request, pathlib, re
+          root = pathlib.Path('third_party/stockfish')
+          req = urllib.request.Request('https://api.github.com/repos/official-stockfish/Stockfish/releases/tags/sf_17.1', headers={'User-Agent':'ChessVisionBuild'})
+          with urllib.request.urlopen(req) as r: assets=json.load(r)['assets']
+          (root/'assets.json').write_text(json.dumps({'assets':assets}))
+          candidates=sorted((a for a in assets if 'android' in a['name'].lower() and any(x in a['name'].lower() for x in ('armv8','arm64','aarch64')) and a['name'].endswith(('.tar','.tar.gz','.tgz','.zip')) and not any(x in a['name'].lower() for x in ('dotprod','i8mm','sve','source'))),key=lambda a:a['name'])
+          a=candidates[0]
+          urllib.request.urlretrieve(a['browser_download_url'],root/a['name'])
+          PY
+          bash tools/prepare-stockfish.sh
+          bash tools/test-core.sh
+          curl -fsSL https://services.gradle.org/distributions/gradle-8.11.1-bin.zip -o /tmp/chess-gradle.zip
+          unzip -oq /tmp/chess-gradle.zip -d /tmp/chess-gradle
+          /tmp/chess-gradle/gradle-8.11.1/bin/gradle --build-cache --parallel :app:testDebugUnitTest :app:assembleDebug
+          mkdir -p "$CM_BUILD_DIR/delivery"
+          cp app/build/outputs/apk/debug/app-debug.apk "$CM_BUILD_DIR/delivery/Chess_Vision_AI_V0.2.apk"
+          cp "third_party/stockfish/$(cat third_party/stockfish/asset.txt)" "$CM_BUILD_DIR/delivery/"
+          cp app/src/main/assets/Stockfish-LICENSE.txt app/src/main/assets/Stockfish-SOURCE.txt "$CM_BUILD_DIR/delivery/"
+    artifacts:
+      - delivery/*
