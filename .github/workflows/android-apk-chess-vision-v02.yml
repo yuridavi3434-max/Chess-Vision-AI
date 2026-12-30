@@ -1,0 +1,69 @@
+name: Chess Vision AI - Android V0.2
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+concurrency:
+  group: chess-vision-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Ensure Android SDK packages
+        run: |
+          if [ ! -d "$ANDROID_HOME/platforms/android-35" ] || [ ! -d "$ANDROID_HOME/build-tools/35.0.0" ]; then
+            sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          fi
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            third_party/stockfish/assets.json
+            third_party/stockfish/*.tar
+            third_party/stockfish/*.tar.gz
+            third_party/stockfish/*.tgz
+            third_party/stockfish/*.zip
+          key: stockfish-17-1-android-arm64-v02
+      - name: Obtain official Stockfish 17.1 ARM64 archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/prepare-stockfish.sh
+      - name: Test core and build debug APK
+        run: |
+          bash tools/test-core.sh
+          gradle --build-cache --parallel :app:testDebugUnitTest :app:assembleDebug
+      - name: Stage APK and corresponding GPL engine distribution
+        run: |
+          mkdir -p delivery
+          cp app/build/outputs/apk/debug/app-debug.apk delivery/Chess_Vision_AI_V0.2.apk
+          cp "third_party/stockfish/$(cat third_party/stockfish/asset.txt)" delivery/
+          cp app/src/main/assets/Stockfish-LICENSE.txt app/src/main/assets/Stockfish-SOURCE.txt delivery/
+          du -h delivery/*
+          unzip -l delivery/Chess_Vision_AI_V0.2.apk | grep lib/arm64-v8a/libstockfish.so
+      - name: Upload APK and Stockfish distribution
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chess_Vision_AI_V0.2
+          path: delivery/
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+      - name: Test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chess-unit-tests-v02
+          path: app/build/test-results/testDebugUnitTest/
+          retention-days: 3
+          if-no-files-found: ignore
