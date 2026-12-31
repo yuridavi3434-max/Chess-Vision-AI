@@ -1,69 +1,171 @@
-name: Chess Vision AI - Android V0.21
+name: Chess Vision AI - Android V0.21 (ZIP automatico)
+
 on:
   workflow_dispatch:
   push:
     branches: [main]
+
 concurrency:
   group: chess-vision-${{ github.ref }}
   cancel-in-progress: true
+
 permissions:
   contents: read
+
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
+    env:
+      PROJECT_ZIP_SHA256: 3b67154bb968bc3d91cbbbdf60f18726c7557a59cb5195aac75d39b39658038d
+
     steps:
       - uses: actions/checkout@v4
+
+      - name: Localizar e extrair o ZIP V0.21
+        id: extract
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import os
+          import stat
+          import zipfile
+          from pathlib import Path, PurePosixPath
+
+          repo = Path(os.environ["GITHUB_WORKSPACE"])
+          expected = os.environ["PROJECT_ZIP_SHA256"]
+          target = Path(os.environ["RUNNER_TEMP"]) / "chess-vision-v21" / "extracted"
+
+          def digest(path):
+              with path.open("rb") as f:
+                  return hashlib.file_digest(f, "sha256").hexdigest()
+
+          # Accept a renamed ZIP or one stored in a subdirectory, but never
+          # silently build an old version or an unrelated archive.
+          candidates = sorted(
+              p for p in repo.rglob("*")
+              if p.is_file() and p.suffix.lower() == ".zip"
+              and ".git" not in p.relative_to(repo).parts
+          )
+          matches = [p for p in candidates if digest(p) == expected]
+          if not matches:
+              print("::error::ZIP original da V0.21 nao encontrado. Envie Chess_Vision_AI_V0.21_Projeto.zip inteiro, sem alterar seu conteudo.")
+              print("ZIPs encontrados:", [str(p.relative_to(repo)) for p in candidates])
+              raise SystemExit(1)
+
+          archive = matches[0]
+          print("ZIP localizado:", archive.relative_to(repo))
+          target.mkdir(parents=True, exist_ok=False)
+          with zipfile.ZipFile(archive) as z:
+              # Verify safe paths and reject links before extracting.
+              for entry in z.infolist():
+                  path = PurePosixPath(entry.filename)
+                  if path.is_absolute() or ".." in path.parts or "\\" in entry.filename:
+                      raise SystemExit("Caminho invalido no ZIP: " + entry.filename)
+                  if stat.S_ISLNK(entry.external_attr >> 16):
+                      raise SystemExit("Link simbolico nao permitido no ZIP.")
+              invalid = z.testzip()
+              if invalid is not None:
+                  raise SystemExit("ZIP corrompido: " + invalid)
+              z.extractall(target)
+
+          roots = [
+              p.parent for p in target.rglob("settings.gradle")
+              if (p.parent / "build.gradle").is_file()
+              and (p.parent / "app/build.gradle").is_file()
+              and (p.parent / "tools/prepare-stockfish.sh").is_file()
+              and (p.parent / "tools/test-core.sh").is_file()
+          ]
+          if len(roots) != 1:
+              raise SystemExit("Esperada uma unica raiz Android valida; encontradas: " + str(roots))
+          root = roots[0]
+          gradle_config = (root / "app/build.gradle").read_text()
+          if "versionName '0.21.0'" not in gradle_config:
+              raise SystemExit("A versao do projeto extraido nao e 0.21.0.")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"project_root={root}\n")
+          print("Raiz Android encontrada:", root)
+          PY
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - name: Ensure Android SDK packages
+
+      - name: Preparar Android SDK 35
+        shell: bash
         run: |
-          if [ ! -d "$ANDROID_HOME/platforms/android-35" ] || [ ! -d "$ANDROID_HOME/build-tools/35.0.0" ]; then
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$SDK_ROOT"
+          if [[ ! -d "$SDK_ROOT/platforms/android-35" || ! -d "$SDK_ROOT/build-tools/35.0.0" ]]; then
             sdkmanager "platforms;android-35" "build-tools;35.0.0"
           fi
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+
       - uses: actions/cache@v4
         with:
           path: |
-            third_party/stockfish/assets.json
-            third_party/stockfish/*.tar
-            third_party/stockfish/*.tar.gz
-            third_party/stockfish/*.tgz
-            third_party/stockfish/*.zip
+            ${{ steps.extract.outputs.project_root }}/third_party/stockfish/assets.json
+            ${{ steps.extract.outputs.project_root }}/third_party/stockfish/*.tar
+            ${{ steps.extract.outputs.project_root }}/third_party/stockfish/*.tar.gz
+            ${{ steps.extract.outputs.project_root }}/third_party/stockfish/*.tgz
+            ${{ steps.extract.outputs.project_root }}/third_party/stockfish/*.zip
           key: stockfish-17-1-android-arm64-v16
-      - name: Obtain official Stockfish 17.1 ARM64 archive
+
+      - name: Preparar Stockfish 17.1 ARM64
+        working-directory: ${{ steps.extract.outputs.project_root }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash tools/prepare-stockfish.sh
-      - name: Test core and build debug APK
+        shell: bash
         run: |
+          set -euo pipefail
+          bash tools/prepare-stockfish.sh
+          test -s app/src/main/jniLibs/arm64-v8a/libstockfish.so
+
+      - name: Testar e compilar o APK
+        working-directory: ${{ steps.extract.outputs.project_root }}
+        shell: bash
+        run: |
+          set -euo pipefail
           bash tools/test-core.sh
           gradle --build-cache --parallel :app:testDebugUnitTest :app:assembleDebug
-      - name: Stage APK and corresponding GPL engine distribution
+
+      - name: Organizar e verificar a entrega
+        working-directory: ${{ steps.extract.outputs.project_root }}
+        shell: bash
         run: |
-          mkdir -p delivery
-          cp app/build/outputs/apk/debug/app-debug.apk delivery/Chess_Vision_AI_V0.21.apk
-          cp "third_party/stockfish/$(cat third_party/stockfish/asset.txt)" delivery/
-          cp app/src/main/assets/Stockfish-LICENSE.txt app/src/main/assets/Stockfish-SOURCE.txt delivery/
-          du -h delivery/*
-          unzip -l delivery/Chess_Vision_AI_V0.21.apk | grep lib/arm64-v8a/libstockfish.so
-      - name: Upload APK and Stockfish distribution
+          set -euo pipefail
+          delivery="$RUNNER_TEMP/chess-vision-delivery"
+          mkdir -p "$delivery"
+          cp app/build/outputs/apk/debug/app-debug.apk "$delivery/Chess_Vision_AI_V0.21.apk"
+          cp "third_party/stockfish/$(cat third_party/stockfish/asset.txt)" "$delivery/"
+          cp app/src/main/assets/Stockfish-LICENSE.txt app/src/main/assets/Stockfish-SOURCE.txt "$delivery/"
+          unzip -tq "$delivery/Chess_Vision_AI_V0.21.apk"
+          unzip -Z1 "$delivery/Chess_Vision_AI_V0.21.apk" | grep -Fx 'lib/arm64-v8a/libstockfish.so'
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          "$SDK_ROOT/build-tools/35.0.0/apksigner" verify --verbose "$delivery/Chess_Vision_AI_V0.21.apk"
+          du -h "$delivery"/*
+
+      - name: Disponibilizar APK e distribuicao Stockfish
         uses: actions/upload-artifact@v4
         with:
           name: Chess_Vision_AI_V0.21
-          path: delivery/
+          path: ${{ runner.temp }}/chess-vision-delivery/
           compression-level: 0
           retention-days: 3
           if-no-files-found: error
-      - name: Test reports on failure
-        if: failure()
+
+      - name: Relatorios de testes em caso de falha
+        if: failure() && steps.extract.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: chess-unit-tests-v21
-          path: app/build/test-results/testDebugUnitTest/
+          path: ${{ steps.extract.outputs.project_root }}/app/build/test-results/testDebugUnitTest/
           retention-days: 3
           if-no-files-found: ignore
