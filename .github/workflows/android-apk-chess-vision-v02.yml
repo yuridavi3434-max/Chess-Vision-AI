@@ -1,4 +1,4 @@
-name: Chess Vision AI - Android V0.2
+name: Chess Vision AI - Android V0.21
 on:
   workflow_dispatch:
   push:
@@ -34,7 +34,7 @@ jobs:
             third_party/stockfish/*.tar.gz
             third_party/stockfish/*.tgz
             third_party/stockfish/*.zip
-          key: stockfish-17-1-android-arm64-v02
+          key: stockfish-17-1-android-arm64-v16
       - name: Obtain official Stockfish 17.1 ARM64 archive
         env:
           GH_TOKEN: ${{ github.token }}
@@ -46,15 +46,15 @@ jobs:
       - name: Stage APK and corresponding GPL engine distribution
         run: |
           mkdir -p delivery
-          cp app/build/outputs/apk/debug/app-debug.apk delivery/Chess_Vision_AI_V0.2.apk
+          cp app/build/outputs/apk/debug/app-debug.apk delivery/Chess_Vision_AI_V0.21.apk
           cp "third_party/stockfish/$(cat third_party/stockfish/asset.txt)" delivery/
           cp app/src/main/assets/Stockfish-LICENSE.txt app/src/main/assets/Stockfish-SOURCE.txt delivery/
           du -h delivery/*
-          unzip -l delivery/Chess_Vision_AI_V0.2.apk | grep lib/arm64-v8a/libstockfish.so
+          unzip -l delivery/Chess_Vision_AI_V0.21.apk | grep lib/arm64-v8a/libstockfish.so
       - name: Upload APK and Stockfish distribution
         uses: actions/upload-artifact@v4
         with:
-          name: Chess_Vision_AI_V0.2
+          name: Chess_Vision_AI_V0.21
           path: delivery/
           compression-level: 0
           retention-days: 3
@@ -63,7 +63,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: chess-unit-tests-v02
+          name: chess-unit-tests-v21
           path: app/build/test-results/testDebugUnitTest/
           retention-days: 3
           if-no-files-found: ignore
