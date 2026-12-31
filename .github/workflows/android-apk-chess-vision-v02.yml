@@ -1,4 +1,4 @@
-name: Chess Vision AI - Android V0.24 (ZIP automatico)
+name: Chess Vision AI - Android V0.25 (ZIP automatico)
 
 on:
   workflow_dispatch:
@@ -17,12 +17,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
-      PROJECT_ZIP_SHA256: 0502353ba41c6d8f995b5617a4bea54f389c1536c4160c80356d40f54661ea40
+      PROJECT_ZIP_SHA256: 9305ef2da48438cd262b00b1a972ec7e8f98d5a99d9f871fa91d79c6c8d13b56
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: Localizar e extrair o ZIP V0.24
+      - name: Localizar e extrair o ZIP V0.25
         id: extract
         shell: bash
         run: |
@@ -36,7 +36,7 @@ jobs:
 
           repo = Path(os.environ["GITHUB_WORKSPACE"])
           expected = os.environ["PROJECT_ZIP_SHA256"]
-          target = Path(os.environ["RUNNER_TEMP"]) / "chess-vision-v24" / "extracted"
+          target = Path(os.environ["RUNNER_TEMP"]) / "chess-vision-v25" / "extracted"
 
           def digest(path):
               with path.open("rb") as f:
@@ -51,7 +51,7 @@ jobs:
           )
           matches = [p for p in candidates if digest(p) == expected]
           if not matches:
-              print("::error::ZIP original da V0.24 nao encontrado. Envie Chess_Vision_AI_V0.24_Projeto.zip inteiro, sem alterar seu conteudo.")
+              print("::error::ZIP original da V0.25 nao encontrado. Envie Chess_Vision_AI_V0.25_Projeto.zip inteiro, sem alterar seu conteudo.")
               print("ZIPs encontrados:", [str(p.relative_to(repo)) for p in candidates])
               raise SystemExit(1)
 
@@ -82,8 +82,8 @@ jobs:
               raise SystemExit("Esperada uma unica raiz Android valida; encontradas: " + str(roots))
           root = roots[0]
           gradle_config = (root / "app/build.gradle").read_text()
-          if "versionName '0.24.0'" not in gradle_config:
-              raise SystemExit("A versao do projeto extraido nao e 0.24.0.")
+          if "versionName '0.25.0'" not in gradle_config:
+              raise SystemExit("A versao do projeto extraido nao e 0.25.0.")
           with open(os.environ["GITHUB_OUTPUT"], "a") as f:
               f.write(f"project_root={root}\n")
           print("Raiz Android encontrada:", root)
@@ -157,7 +157,7 @@ jobs:
             keystore="$(mktemp "$RUNNER_TEMP/chess-key.XXXXXX")"
             trap 'rm -f "$keystore"' EXIT
             printf '%s' "$CHESS_VISION_KEYSTORE_BASE64" | base64 -d > "$keystore"
-            apk="$delivery/Chess_Vision_AI_V0.24.apk"
+            apk="$delivery/Chess_Vision_AI_V0.25.apk"
             "$signer" sign --ks "$keystore" --ks-key-alias "$CHESS_VISION_KEY_ALIAS" --ks-pass env:CHESS_VISION_KEYSTORE_PASSWORD --key-pass env:CHESS_VISION_KEY_PASSWORD --out "$apk" "$source_apk"
             fingerprint=$("$signer" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
             [[ "$fingerprint" == "5398e0477b056281d3d78b2bd8f7b535ad11b9bbafb6405284476686058756ee" ]] || { echo "::error::Certificado diferente do original documentado. Nao e uma atualizacao verificada."; exit 1; }
@@ -165,7 +165,7 @@ jobs:
             trap - EXIT
           else
             echo "::warning::Chave anterior nao fornecida. O APK de teste tem a assinatura do runner e pode nao atualizar o app instalado."
-            apk="$delivery/Chess_Vision_AI_V0.24_TESTE.apk"
+            apk="$delivery/Chess_Vision_AI_V0.25_TESTE.apk"
             cp "$source_apk" "$apk"
           fi
           cp "third_party/stockfish/$(cat third_party/stockfish/asset.txt)" "$delivery/"
@@ -179,7 +179,7 @@ jobs:
       - name: Disponibilizar APK e distribuicao Stockfish
         uses: actions/upload-artifact@v4
         with:
-          name: Chess_Vision_AI_V0.24
+          name: Chess_Vision_AI_V0.25
           path: ${{ runner.temp }}/chess-vision-delivery/
           compression-level: 0
           retention-days: 3
@@ -189,7 +189,7 @@ jobs:
         if: failure() && steps.extract.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: chess-unit-tests-v24
+          name: chess-unit-tests-v25
           path: ${{ steps.extract.outputs.project_root }}/app/build/test-results/testDebugUnitTest/
           retention-days: 3
           if-no-files-found: ignore
