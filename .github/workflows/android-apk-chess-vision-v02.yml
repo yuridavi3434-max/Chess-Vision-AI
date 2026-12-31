@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
-      PROJECT_ZIP_SHA256: 9305ef2da48438cd262b00b1a972ec7e8f98d5a99d9f871fa91d79c6c8d13b56
+      PROJECT_ZIP_SHA256: 0944cd9155db27a3df4bc9b638cc3280cc65549ebca81fd05dc7e0b639c3f23e
 
     steps:
       - uses: actions/checkout@v4
